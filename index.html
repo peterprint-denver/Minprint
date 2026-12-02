@@ -69,6 +69,10 @@
 
   <section class="card">
     <h2>2. Mall</h2>
+    <div class="row" style="margin-bottom:10px">
+      <button id="btnReset" style="flex:2">↺ Återställ allt</button>
+      <button id="btnClearText" style="flex:1">Töm text</button>
+    </div>
     <div class="chips" id="templates"></div>
     <div class="hint">En mall fyller i rubrik, text, ram och typsnitt. Allt går att ändra efteråt.</div>
   </section>
@@ -126,7 +130,10 @@
     </div>
     <div class="row" style="margin-top:8px">
       <label>Tunnare sidor (kompensation): <b><span id="sideTrimVal"></span></b><input type="range" id="sideTrim" min="0" max="4" step="1" value="2"></label>
-      <label>Fast längd (0 = automatisk): <b><span id="lenVal"></span></b><input type="range" id="lenMm" min="0" max="150" step="5" value="0"></label>
+      <label>Längd på lappen: <b><span id="lenVal"></span></b>
+        <span class="check" style="margin-top:4px"><input type="checkbox" id="lenFixed"> Fast längd</span>
+        <span id="lenWrap" class="hidden"><input type="range" id="lenMm" min="20" max="150" step="5" value="50"></span>
+      </label>
     </div>
     <div class="hint">Skrivhuvudet är 48 mm brett men pappret 57 mm, så ca 4,5 mm på varje sida går aldrig att skriva på. "Avstånd till kanten" räknas från utskriftsytans kant. Sidlinjer blir ofta tjockare på termopapper – öka kompensationen om sidorna fortfarande ser tjockare ut än över- och underkanten.</div>
   </section>
@@ -246,7 +253,7 @@
 
   // ---------- mallar ----------
   const TEMPLATES = [
-    {name:'Tom', head:'', txt:'', headFont:'Roboto', bodyFont:'Roboto', headSize:48, bodySize:28, headBold:true, bodyBold:false, headLine:false, align:'left', frame:'none', dateMode:'off'},
+    {name:'Tom', head:'', txt:'', headFont:'Roboto', bodyFont:'Roboto', headSize:56, bodySize:34, headBold:true, bodyBold:false, headLine:false, align:'center', frame:'none', dateMode:'off'},
     {name:'Tjänsteärende', head:'TJÄNSTEÄRENDE', txt:'Ärende:\nPlats:\nKontakt:', headFont:'Oswald', bodyFont:'Roboto', headSize:52, bodySize:28, headBold:true, bodyBold:false, headLine:true, align:'center', bodyAlign:'left', frame:'thick', dateMode:'datetime', dateFmt:'short', datePos:'bottom', datePrefix:'Registrerat:'},
     {name:'Viktigt!', head:'OBS!', txt:'', headFont:'Archivo Black', bodyFont:'Roboto', headSize:90, bodySize:32, headBold:false, bodyBold:true, headLine:false, align:'center', frame:'double', dateMode:'date', dateFmt:'long', datePos:'bottom', datePrefix:''},
     {name:'Meddelande', head:'Hej!', txt:'', headFont:'Caveat', bodyFont:'Caveat', headSize:64, bodySize:38, headBold:true, bodyBold:false, headLine:false, align:'center', frame:'round', dateMode:'date', dateFmt:'weekday', datePos:'bottom', datePrefix:''},
@@ -272,11 +279,25 @@
     if (t.dateFmt) $('dateFmt').value = t.dateFmt;
     if (t.datePos) $('datePos').value = t.datePos;
     $('datePrefix').value = t.datePrefix || '';
+    $('lenFixed').checked = false;
     refreshLabels(); render();
+  }
+  // Återställ alla inställningar till standard (texten behålls)
+  function resetAll(){
+    const head = $('head').value, txt = $('txt').value;
+    applyTemplate(TEMPLATES[0]);
+    $('head').value = head; $('txt').value = txt;
+    $('dateFmt').value = 'long'; $('datePos').value = 'bottom'; $('dateNow').checked = true;
+    $('marginMm').value = 0.5; $('padMm').value = 2; $('sideTrim').value = 2;
+    $('lenFixed').checked = false; $('lenMm').value = 50;
+    $('copies').value = 1; $('feedMm').value = 15;
+    $('bright').value = 10; $('contrast').value = 20; $('dither').value = 'fs'; $('rotate').value = 0;
+    refreshLabels(); render();
+    setStatus(isConnected() ? 'Inställningarna är återställda. Fortfarande ansluten ✓' : 'Inställningarna är återställda.', isConnected() ? 'ok' : '');
   }
 
   // ---------- inställningar ----------
-  const persistIds = ['head','txt','headFont','bodyFont','headSize','bodySize','headBold','bodyBold','headLine','frame','dateMode','dateFmt','dateNow','dateCustom','datePos','datePrefix','bright','contrast','dither','chunk','delay','band','feedMm','marginMm','padMm','sideTrim','lenMm','copies'];
+  const persistIds = ['head','txt','headFont','bodyFont','headSize','bodySize','headBold','bodyBold','headLine','frame','dateMode','dateFmt','dateNow','dateCustom','datePos','datePrefix','bright','contrast','dither','chunk','delay','band','feedMm','marginMm','padMm','sideTrim'];
   function load(){ try{ const s = JSON.parse(localStorage.getItem('minprint2')||'null');
     if (!s){ applyTemplate(TEMPLATES[0]); return; }
     persistIds.forEach(id => { if (s[id] == null) return; const el = $(id); if (el.type === 'checkbox') el.checked = s[id]; else el.value = s[id]; });
@@ -293,7 +314,8 @@
     $('marginVal').textContent = (+$('marginMm').value).toLocaleString('sv-SE');
     $('padVal').textContent = (+$('padMm').value).toLocaleString('sv-SE');
     $('sideTrimVal').textContent = ['av','lite','normal','mer','max'][+$('sideTrim').value];
-    $('lenVal').textContent = +$('lenMm').value ? $('lenMm').value + ' mm' : 'auto';
+    $('lenWrap').classList.toggle('hidden', !$('lenFixed').checked);
+    if ($('lenFixed').checked) $('lenVal').textContent = $('lenMm').value + ' mm (fast)';
     const n = Math.max(1, Math.min(50, parseInt($('copies').value) || 1));
     $('btnPrint').textContent = n > 1 ? 'Skriv ut ×' + n : 'Skriv ut';
     $('dateCustomWrap').classList.toggle('hidden', $('dateNow').checked);
@@ -481,9 +503,10 @@
     blocks.forEach((b,i) => { content += (b.t==='text' ? b.b.h : b.t==='img' ? b.c.height : 4) + (i < blocks.length-1 ? b.gap : 0); });
     const vpad = o + F.depth + (frame === 'none' ? 4 : pad + 2);
     let H = Math.max(60, content + vpad*2);
-    const fixed = Math.round(+$('lenMm').value * MM);
+    const fixed = $('lenFixed').checked ? Math.round(+$('lenMm').value * MM) : 0;
     if (fixed) H = Math.max(fixed, 40);
     let y = fixed ? Math.max(vpad, Math.round((H - content)/2)) : vpad;
+    if (!fixed) $('lenVal').textContent = 'automatisk (' + fmtMm(H / MM) + ' mm)';
 
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,W,H);
@@ -672,11 +695,15 @@
       await send(job);
       if (i < n) await sleep(400);
     }
+    if (n > 1) setCopies(1); // tillbaka till 1 exemplar så att du inte råkar skriva ut flera nästa gång
   }, 'Skriver ut …');
   const setCopies = v => { $('copies').value = Math.max(1, Math.min(50, v)); refreshLabels(); render(); };
   $('copMinus').onclick = () => setCopies((parseInt($('copies').value) || 1) - 1);
   $('copPlus').onclick = () => setCopies((parseInt($('copies').value) || 1) + 1);
   $('btnFeed').onclick = () => run(() => send(feedJob(15)), 'Matar papper …');
+  $('btnReset').onclick = resetAll;
+  $('btnClearText').onclick = () => { $('head').value = ''; $('txt').value = ''; render(); };
+  ['lenFixed','lenMm','copies'].forEach(id => { $(id).addEventListener('input', () => { refreshLabels(); render(); }); $(id).addEventListener('change', () => { refreshLabels(); render(); }); });
   $('btnImg').onclick = () => $('file').click();
   $('file').onchange = e => {
     const f = e.target.files[0]; if (!f) return;
