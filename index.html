@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MinPrint – utskrift till MBP-32</title>
+<style>
+  :root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1b;--muted:#6b6a66;--line:#e3e1db;--accent:#1f5eff;--ok:#1a8a4a;--err:#c0392b}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:16px}
+  header{padding:16px 16px 8px}
+  h1{font-size:20px;margin:0}
+  .sub{color:var(--muted);font-size:13px;margin-top:2px}
+  main{padding:8px 12px 120px;max-width:560px;margin:0 auto}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+  .card h2{font-size:15px;margin:0 0 10px}
+  button{font:inherit;border:0;border-radius:10px;padding:12px 14px;background:#ecebe7;color:var(--ink);cursor:pointer}
+  button.primary{background:var(--accent);color:#fff;font-weight:600}
+  button:disabled{opacity:.45}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .row>label{flex:1;min-width:120px}
+  label{font-size:13px;color:var(--muted);display:block}
+  textarea{width:100%;min-height:110px;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;resize:vertical}
+  input[type=range]{width:100%}
+  select,input[type=number]{font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;background:#fff;width:100%}
+  .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg button{flex:1;border-radius:0;background:#fff;padding:9px 6px}
+  .seg button.on{background:var(--ink);color:#fff}
+  #status{font-size:14px;margin-top:8px}
+  #status.ok{color:var(--ok)} #status.err{color:var(--err)}
+  .preview{background:#d9d7d1;border-radius:10px;padding:12px;display:flex;justify-content:center}
+  canvas#pv{background:#fff;width:100%;max-width:384px;image-rendering:pixelated;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+  .bar{position:fixed;left:0;right:0;bottom:0;background:rgba(246,245,242,.96);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center}
+  .bar button{flex:1;max-width:270px}
+  details summary{cursor:pointer;font-weight:600;font-size:15px}
+  .hint{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.4}
+  .imgrow{display:flex;gap:8px}
+  .imgrow button{flex:1}
+  progress{width:100%;height:8px;margin-top:8px;display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>MinPrint</h1>
+  <div class="sub">Egen utskriftsapp för Denver MBP-32 (58 mm). Ingen reklam, inget konto.</div>
+</header>
+<main>
+  <section class="card">
+    <h2>1. Anslut skrivaren</h2>
+    <div class="row">
+      <button class="primary" id="btnSerial">Anslut (klassisk Bluetooth)</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnConnect">Anslut (Bluetooth LE)</button>
+      <button id="btnDisconnect" disabled>Koppla från</button>
+    </div>
+    <div id="status">Inte ansluten.</div>
+    <progress id="prog" max="100" value="0"></progress>
+    <div class="hint"><b>Prova den blå knappen först.</b> Parkoppla skrivaren (t.ex. <b>YHK-BA80</b>) i telefonens Bluetooth-inställningar innan, och välj den sedan i listan. Fungerar inte det: prova "Bluetooth LE". Stäng Walkprint/RawBT först, annars kan de hålla fast anslutningen.</div>
+  </section>
+
+  <section class="card">
+    <h2>2. Text</h2>
+    <textarea id="txt" placeholder="Skriv text här … (å, ä, ö fungerar)"></textarea>
+    <div class="row" style="margin-top:10px">
+      <label>Storlek <span id="sizeVal">28</span> px<input type="range" id="size" min="14" max="96" value="28"></label>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <div class="seg" id="align" style="flex:2">
+        <button data-v="left" class="on">Vänster</button><button data-v="center">Mitten</button><button data-v="right">Höger</button>
+      </div>
+      <div class="seg" style="flex:1"><button id="bold">Fet</button></div>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label>Typsnitt<select id="font">
+        <option value="system-ui,sans-serif">Sans</option>
+        <option value="Georgia,serif">Serif</option>
+        <option value="ui-monospace,monospace">Mono</option>
+        <option value="'Comic Sans MS','Comic Neue',cursive">Handskrift</option>
+      </select></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. Bild (valfritt)</h2>
+    <div class="imgrow">
+      <button id="btnImg">Välj bild</button>
+      <button id="btnImgClear" disabled>Ta bort bild</button>
+    </div>
+    <input type="file" id="file" accept="image/*" hidden>
+    <div class="row" style="margin-top:10px">
+      <label>Ljusstyrka<input type="range" id="bright" min="-100" max="100" value="10"></label>
+      <label>Kontrast<input type="range" id="contrast" min="-100" max="100" value="20"></label>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <label>Läge<select id="dither">
+        <option value="fs">Foto (dithering)</option>
+        <option value="atk">Foto, skarpare (Atkinson)</option>
+        <option value="th">Svartvitt (text/logga)</option>
+      </select></label>
+      <label>Rotera<select id="rotate">
+        <option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option>
+      </select></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Förhandsvisning</h2>
+    <div class="preview"><canvas id="pv" width="384" height="100"></canvas></div>
+    <div class="hint">Det du ser är exakt vad som skrivs ut (384 punkter brett).</div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Avancerat (om utskriften krånglar)</summary>
+      <div class="row" style="margin-top:10px">
+        <label>Paketstorlek (byte)<input type="number" id="chunk" value="100" min="20" max="512"></label>
+        <label>Paus mellan paket (ms)<input type="number" id="delay" value="20" min="0" max="200"></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label>Matning efter utskrift (rader)<input type="number" id="feed" value="3" min="0" max="20"></label>
+        <label>Rader per block<input type="number" id="band" value="64" min="8" max="255"></label>
+      </div>
+      <div class="hint">Blir utskriften avhuggen, skev eller avbryts: sänk paketstorleken till 20–50 och höj pausen till 40–60 ms. Det blir långsammare men stabilare.</div>
+      <div class="hint" id="charInfo"></div>
+    </details>
+  </section>
+</main>
+
+<div class="bar">
+  <button id="btnFeed" disabled>Mata papper</button>
+  <button class="primary" id="btnPrint" disabled>Skriv ut</button>
+</div>
+
+<script>
+(() => {
+  const W = 384; // 58 mm-skrivare: 384 punkter
+  const $ = id => document.getElementById(id);
+  const statusEl = $('status');
+  const setStatus = (msg, cls='') => { statusEl.textContent = msg; statusEl.className = cls; };
+
+  // Vanliga BLE-tjänster på kinesiska ESC/POS-minitermoskrivare
+  const SERVICES = [
+    '000018f0-0000-1000-8000-00805f9b34fb',
+    '0000ff00-0000-1000-8000-00805f9b34fb',
+    '0000ffe0-0000-1000-8000-00805f9b34fb',
+    '0000ff12-0000-1000-8000-00805f9b34fb',
+    '0000fee7-0000-1000-8000-00805f9b34fb',
+    '0000ae30-0000-1000-8000-00805f9b34fb',
+    '0000af30-0000-1000-8000-00805f9b34fb',
+    '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+    'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+    '0000ffb0-0000-1000-8000-00805f9b34fb',
+    '0000fff0-0000-1000-8000-00805f9b34fb'
+  ];
+
+  let device = null, ch = null, busy = false;
+  let port = null, writer = null; // klassisk Bluetooth (Web Serial)
+  const SPP = '00001101-0000-1000-8000-00805f9b34fb';
+  const isConnected = () => (!!writer) || (!!ch && !!device && device.gatt.connected);
+  let img = null;
+  let align = 'left', bold = false;
+
+  // ---------- inställningar ----------
+  const persistIds = ['size','font','bright','contrast','dither','chunk','delay','feed','band'];
+  function load(){ try{ const s = JSON.parse(localStorage.getItem('minprint')||'{}');
+    persistIds.forEach(id => { if (s[id] != null) $(id).value = s[id]; });
+    if (s.align) align = s.align; if (s.bold) bold = s.bold; if (s.txt) $('txt').value = s.txt;
+  }catch(e){} }
+  function save(){ try{ const s = {align, bold, txt: $('txt').value};
+    persistIds.forEach(id => s[id] = $(id).value); localStorage.setItem('minprint', JSON.stringify(s));
+  }catch(e){} }
+
+  // ---------- rendering ----------
+  function wrapLines(ctx, text, maxW){
+    const out = [];
+    for (const para of text.split('\n')){
+      if (para === ''){ out.push(''); continue; }
+      let line = '';
+      for (const word of para.split(/(\s+)/)){
+        const test = line + word;
+        if (ctx.measureText(test).width <= maxW || line === ''){
+          if (ctx.measureText(test).width > maxW && line === ''){
+            // ord längre än raden: bryt per tecken
+            let part = '';
+            for (const c of word){ if (ctx.measureText(part + c).width > maxW){ out.push(part); part = c; } else part += c; }
+            line = part;
+          } else line = test;
+        } else { out.push(line.trimEnd()); line = word.trimStart(); }
+      }
+      out.push(line.trimEnd());
+    }
+    return out;
+  }
+
+  function renderText(){
+    const text = $('txt').value;
+    if (!text.trim()) return null;
+    const size = +$('size').value;
+    const font = `${bold ? '700' : '400'} ${size}px ${$('font').value}`;
+    const m = document.createElement('canvas').getContext('2d');
+    m.font = font;
+    const pad = 4, lines = wrapLines(m, text, W - pad*2);
+    const lh = Math.round(size * 1.25);
+    const c = document.createElement('canvas'); c.width = W; c.height = lines.length * lh + 8;
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0,0,c.width,c.height);
+    x.fillStyle = '#000'; x.font = font; x.textBaseline = 'top'; x.textAlign = align;
+    const px = align === 'left' ? pad : align === 'center' ? W/2 : W - pad;
+    lines.forEach((l,i) => x.fillText(l, px, i*lh + 4));
+    // tröskla text till rent svartvitt
+    const d = x.getImageData(0,0,c.width,c.height), p = d.data;
+    for (let i=0;i<p.length;i+=4){ const v = p[i] < 150 ? 0 : 255; p[i]=p[i+1]=p[i+2]=v; p[i+3]=255; }
+    x.putImageData(d,0,0);
+    return c;
+  }
+
+  function renderImage(){
+    if (!img) return null;
+    const rot = +$('rotate').value;
+    const sw = (rot % 180) ? img.height : img.width, sh = (rot % 180) ? img.width : img.height;
+    const h = Math.max(1, Math.round(sh * W / sw));
+    const c = document.createElement('canvas'); c.width = W; c.height = h;
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0,0,W,h);
+    x.save(); x.translate(W/2, h/2); x.rotate(rot*Math.PI/180);
+    const dw = (rot % 180) ? h : W, dh = (rot % 180) ? W : h;
+    x.drawImage(img, -dw/2, -dh/2, dw, dh); x.restore();
+    const d = x.getImageData(0,0,W,h), p = d.data;
+    const b = +$('bright').value * 1.28, ct = +$('contrast').value;
+    const f = (259*(ct*2.55+255))/(255*(259-ct*2.55));
+    const g = new Float32Array(W*h);
+    for (let i=0,j=0;i<p.length;i+=4,j++){
+      const a = p[i+3]/255;
+      let v = (0.299*p[i]+0.587*p[i+1]+0.114*p[i+2])*a + 255*(1-a);
+      v = f*(v-128)+128 + b;
+      g[j] = v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+    const mode = $('dither').value;
+    for (let y=0;y<h;y++) for (let xx=0;xx<W;xx++){
+      const i = y*W+xx, o = g[i], n = o < 128 ? 0 : 255, e = o - n; g[i] = n;
+      if (mode === 'th') continue;
+      if (mode === 'fs'){
+        if (xx+1<W) g[i+1] += e*7/16;
+        if (y+1<h){ if (xx>0) g[i+W-1] += e*3/16; g[i+W] += e*5/16; if (xx+1<W) g[i+W+1] += e/16; }
+      } else {
+        const e8 = e/8;
+        if (xx+1<W) g[i+1]+=e8; if (xx+2<W) g[i+2]+=e8;
+        if (y+1<h){ if (xx>0) g[i+W-1]+=e8; g[i+W]+=e8; if (xx+1<W) g[i+W+1]+=e8; }
+        if (y+2<h) g[i+2*W]+=e8;
+      }
+    }
+    for (let i=0,j=0;i<p.length;i+=4,j++){ p[i]=p[i+1]=p[i+2]=g[j]; p[i+3]=255; }
+    x.putImageData(d,0,0);
+    return c;
+  }
+
+  let composed = null;
+  function render(){
+    const parts = [renderText(), renderImage()].filter(Boolean);
+    const gap = parts.length > 1 ? 12 : 0;
+    const h = parts.reduce((s,c)=>s+c.height,0) + gap || 60;
+    const c = $('pv'); c.width = W; c.height = h;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,W,h);
+    let y = 0; parts.forEach(p => { x.drawImage(p,0,y); y += p.height + gap; });
+    if (!parts.length){ x.fillStyle='#999'; x.font='16px system-ui'; x.textAlign='center'; x.fillText('Skriv text eller välj en bild', W/2, 36); }
+    composed = parts.length ? c : null;
+    updateButtons(); save();
+  }
+
+  // ---------- ESC/POS ----------
+  function buildJob(canvas){
+    const h = canvas.height, bpr = W/8;
+    const p = canvas.getContext('2d').getImageData(0,0,W,h).data;
+    const band = Math.min(255, Math.max(8, +$('band').value || 64));
+    const out = [0x1B,0x40]; // ESC @ initiera
+    for (let y0=0; y0<h; y0+=band){
+      const n = Math.min(band, h-y0);
+      out.push(0x1D,0x76,0x30,0x00, bpr & 0xFF, bpr >> 8, n & 0xFF, n >> 8);
+      for (let y=y0;y<y0+n;y++) for (let bx=0;bx<bpr;bx++){
+        let byte = 0;
+        for (let bit=0;bit<8;bit++){ const i = ((y*W)+bx*8+bit)*4; if (p[i] < 128) byte |= 0x80 >> bit; }
+        out.push(byte);
+      }
+    }
+    const feed = Math.min(255, Math.max(0, +$('feed').value || 0));
+    if (feed) out.push(0x1B,0x64,feed); // ESC d n
+    return new Uint8Array(out);
+  }
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  async function send(bytes){
+    const size = Math.min(512, Math.max(20, +$('chunk').value || 100));
+    const delay = Math.max(0, +$('delay').value || 0);
+    const noResp = ch && ch.properties.writeWithoutResponse;
+    const prog = $('prog'); prog.style.display = 'block';
+    for (let i=0;i<bytes.length;i+=size){
+      const part = bytes.slice(i, i+size);
+      if (writer) await writer.write(part);
+      else if (noResp) await ch.writeValueWithoutResponse(part); else await ch.writeValueWithResponse(part);
+      prog.value = Math.round(100*(i+part.length)/bytes.length);
+      if (delay) await sleep(delay);
+    }
+    setTimeout(()=>{ prog.style.display='none'; prog.value=0; }, 800);
+  }
+
+  // ---------- Bluetooth ----------
+  async function findChar(server){
+    const services = await server.getPrimaryServices();
+    let fallback = null;
+    for (const s of services){
+      for (const c of await s.getCharacteristics()){
+        if (c.properties.writeWithoutResponse || c.properties.write){
+          if (s.uuid.startsWith('0000ae30') || s.uuid.startsWith('0000af30')) { fallback = fallback || c; continue; }
+          return c;
+        }
+      }
+    }
+    return fallback;
+  }
+
+  async function connect(){
+    if (!navigator.bluetooth){
+      setStatus('Den här webbläsaren saknar Bluetooth-stöd. Öppna sidan i Chrome på Android (eller Chrome/Edge på dator).', 'err'); return;
+    }
+    try{
+      setStatus('Söker …');
+      if (!device){
+        device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+        device.addEventListener('gattserverdisconnected', () => { ch = null; setStatus('Anslutningen bröts. Tryck Anslut för att återansluta.', 'err'); updateButtons(); });
+      }
+      setStatus('Ansluter till ' + (device.name || 'skrivaren') + ' …');
+      const server = await device.gatt.connect();
+      ch = await findChar(server);
+      if (!ch){ setStatus('Ansluten, men hittade ingen skrivkanal. Skrivaren använder kanske ett annat protokoll.', 'err'); device.gatt.disconnect(); return; }
+      $('charInfo').textContent = 'Kanal: ' + ch.service.uuid + ' / ' + ch.uuid + (ch.properties.writeWithoutResponse ? ' (snabb)' : ' (med kvittens)');
+      setStatus('Ansluten till ' + (device.name || 'skrivaren') + ' ✓', 'ok');
+    }catch(e){
+      if (e.name === 'NotFoundError') setStatus('Ingen skrivare vald.', '');
+      else { setStatus('Fel: ' + e.message, 'err'); device = null; }
+    }
+    updateButtons();
+  }
+
+  async function connectSerial(){
+    if (!navigator.serial){
+      setStatus('Klassisk Bluetooth stöds inte här. Uppdatera Chrome på Android (eller använd Chrome/Edge på dator).', 'err'); return;
+    }
+    try{
+      setStatus('Välj skrivaren i listan …');
+      let p;
+      try{ p = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] }); }
+      catch(e){ if (e.name === 'NotFoundError') throw e; p = await navigator.serial.requestPort(); }
+      setStatus('Ansluter …');
+      await p.open({ baudRate: 9600 });
+      port = p; writer = port.writable.getWriter();
+      if (!$('chunk').dataset.touched){ $('chunk').value = 256; $('delay').value = 30; }
+      setStatus('Ansluten via klassisk Bluetooth ✓', 'ok');
+    }catch(e){
+      if (e.name === 'NotFoundError') setStatus('Ingen skrivare vald. Är den parkopplad i telefonens Bluetooth-inställningar?', '');
+      else setStatus('Fel: ' + e.message, 'err');
+      port = null; writer = null;
+    }
+    updateButtons();
+  }
+
+  async function disconnectAll(){
+    if (writer){ try{ writer.releaseLock(); }catch(e){} writer = null; }
+    if (port){ try{ await port.close(); }catch(e){} port = null; }
+    if (device){ try{ device.gatt.disconnect(); }catch(e){} }
+    device = null; ch = null; setStatus('Inte ansluten.'); updateButtons();
+  }
+
+  function updateButtons(){
+    const on = isConnected();
+    $('btnPrint').disabled = !on || !composed || busy;
+    $('btnFeed').disabled = !on || busy;
+    $('btnDisconnect').disabled = !on && !device;
+    $('btnConnect').disabled = on;
+    $('btnSerial').disabled = on;
+    $('btnConnect').textContent = device && !writer ? (on ? 'Ansluten (LE)' : 'Återanslut (LE)') : 'Anslut (Bluetooth LE)';
+    $('btnSerial').textContent = writer ? 'Ansluten (klassisk)' : 'Anslut (klassisk Bluetooth)';
+  }
+
+  async function run(fn, label){
+    if (busy) return; busy = true; updateButtons();
+    try{ setStatus(label); await fn(); setStatus('Klart ✓', 'ok'); }
+    catch(e){ setStatus('Utskriften misslyckades: ' + e.message + '. Prova lägre paketstorlek under Avancerat.', 'err'); }
+    busy = false; updateButtons();
+  }
+
+  // ---------- händelser ----------
+  $('btnConnect').onclick = connect;
+  $('btnSerial').onclick = connectSerial;
+  $('btnDisconnect').onclick = disconnectAll;
+  $('chunk').addEventListener('input', () => $('chunk').dataset.touched = '1');
+  $('btnPrint').onclick = () => run(() => send(buildJob(composed)), 'Skriver ut …');
+  $('btnFeed').onclick = () => run(() => send(new Uint8Array([0x1B,0x64,4])), 'Matar papper …');
+  $('btnImg').onclick = () => $('file').click();
+  $('file').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    const im = new Image();
+    im.onload = () => { img = im; $('btnImgClear').disabled = false; render(); };
+    im.src = URL.createObjectURL(f);
+  };
+  $('btnImgClear').onclick = () => { img = null; $('file').value=''; $('btnImgClear').disabled = true; render(); };
+  document.querySelectorAll('#align button').forEach(b => b.onclick = () => {
+    align = b.dataset.v; document.querySelectorAll('#align button').forEach(x => x.classList.toggle('on', x===b)); render();
+  });
+  $('bold').onclick = () => { bold = !bold; $('bold').classList.toggle('on', bold); render(); };
+  ['txt','size','font','bright','contrast','dither','rotate'].forEach(id => $(id).addEventListener('input', () => { $('sizeVal').textContent = $('size').value; render(); }));
+  ['chunk','delay','feed','band'].forEach(id => $(id).addEventListener('change', save));
+
+  load();
+  document.querySelectorAll('#align button').forEach(x => x.classList.toggle('on', x.dataset.v===align));
+  $('bold').classList.toggle('on', bold);
+  $('sizeVal').textContent = $('size').value;
+  if (!navigator.bluetooth && !navigator.serial) setStatus('Öppna sidan i Chrome på Android – den här webbläsaren saknar Bluetooth-stöd.', 'err');
+  render();
+})();
+</script>
+</body>
+</html>
