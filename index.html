@@ -120,6 +120,15 @@
       <option value="corners">Hörn</option>
       <option value="ticket">Biljett (taggig kant)</option>
     </select>
+    <div class="row" style="margin-top:10px">
+      <label>Avstånd till kanten: <b><span id="marginVal"></span> mm</b><input type="range" id="marginMm" min="0" max="6" step="0.5" value="0.5"></label>
+      <label>Avstånd ram–text: <b><span id="padVal"></span> mm</b><input type="range" id="padMm" min="0" max="8" step="0.5" value="2"></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label>Tunnare sidor (kompensation): <b><span id="sideTrimVal"></span></b><input type="range" id="sideTrim" min="0" max="4" step="1" value="2"></label>
+      <label>Fast längd (0 = automatisk): <b><span id="lenVal"></span></b><input type="range" id="lenMm" min="0" max="150" step="5" value="0"></label>
+    </div>
+    <div class="hint">Skrivhuvudet är 48 mm brett men pappret 57 mm, så ca 4,5 mm på varje sida går aldrig att skriva på. "Avstånd till kanten" räknas från utskriftsytans kant. Sidlinjer blir ofta tjockare på termopapper – öka kompensationen om sidorna fortfarande ser tjockare ut än över- och underkanten.</div>
   </section>
 
   <section class="card">
@@ -176,13 +185,20 @@
   <section class="card">
     <h2>Förhandsvisning</h2>
     <div class="preview"><canvas id="pv" width="384" height="100"></canvas></div>
-    <div class="hint">Exakt det som skrivs ut (384 punkter brett).</div>
+    <div id="dims" class="hint" style="font-size:13px;color:var(--ink)"></div>
+    <div class="hint">Linjalen visar millimeter på pappret (57 mm). Den vita ytan är det som går att skriva på (48 mm). Linjalen och den grå kanten skrivs inte ut.</div>
   </section>
 
   <section class="card">
-    <h2>Papper</h2>
+    <h2>Papper och antal</h2>
+    <label>Antal exemplar</label>
+    <div class="row" style="align-items:center;margin-bottom:12px">
+      <button id="copMinus" style="width:52px">−</button>
+      <input type="number" id="copies" value="1" min="1" max="50" style="width:80px;text-align:center;font-size:18px">
+      <button id="copPlus" style="width:52px">+</button>
+    </div>
     <label>Extra papper efter utskrift: <b><span id="feedVal"></span> mm</b><input type="range" id="feedMm" min="0" max="60" value="20"></label>
-    <div class="hint">Så mycket tomt papper matas fram efter utskriften så att du kan riva av den.</div>
+    <div class="hint">Matas fram efter varje exemplar så att du kan riva av.</div>
   </section>
 
   <section class="card">
@@ -260,7 +276,7 @@
   }
 
   // ---------- inställningar ----------
-  const persistIds = ['head','txt','headFont','bodyFont','headSize','bodySize','headBold','bodyBold','headLine','frame','dateMode','dateFmt','dateNow','dateCustom','datePos','datePrefix','bright','contrast','dither','chunk','delay','band','feedMm'];
+  const persistIds = ['head','txt','headFont','bodyFont','headSize','bodySize','headBold','bodyBold','headLine','frame','dateMode','dateFmt','dateNow','dateCustom','datePos','datePrefix','bright','contrast','dither','chunk','delay','band','feedMm','marginMm','padMm','sideTrim','lenMm','copies'];
   function load(){ try{ const s = JSON.parse(localStorage.getItem('minprint2')||'null');
     if (!s){ applyTemplate(TEMPLATES[0]); return; }
     persistIds.forEach(id => { if (s[id] == null) return; const el = $(id); if (el.type === 'checkbox') el.checked = s[id]; else el.value = s[id]; });
@@ -274,6 +290,12 @@
     $('headSizeVal').textContent = $('headSize').value;
     $('bodySizeVal').textContent = $('bodySize').value;
     $('feedVal').textContent = $('feedMm').value;
+    $('marginVal').textContent = (+$('marginMm').value).toLocaleString('sv-SE');
+    $('padVal').textContent = (+$('padMm').value).toLocaleString('sv-SE');
+    $('sideTrimVal').textContent = ['av','lite','normal','mer','max'][+$('sideTrim').value];
+    $('lenVal').textContent = +$('lenMm').value ? $('lenMm').value + ' mm' : 'auto';
+    const n = Math.max(1, Math.min(50, parseInt($('copies').value) || 1));
+    $('btnPrint').textContent = n > 1 ? 'Skriv ut ×' + n : 'Skriv ut';
     $('dateCustomWrap').classList.toggle('hidden', $('dateNow').checked);
   }
 
@@ -369,82 +391,160 @@
   }
 
   // ---------- ramar ----------
-  function frameInset(kind){
-    return {none:4, thin:14, thick:18, double:20, round:18, dashed:16, dotted:16, corners:18, ticket:22}[kind] || 4;
-  }
+  // linjebredd (punkter) och hur mycket ramen tar upp innanför ytterkanten
+  const FRAMES = {
+    none:{lw:0, depth:0}, thin:{lw:4, depth:4}, thick:{lw:8, depth:8}, double:{lw:5, depth:13},
+    round:{lw:5, depth:9}, dashed:{lw:4, depth:4}, dotted:{lw:6, depth:6}, corners:{lw:6, depth:6}, ticket:{lw:3, depth:14}
+  };
   function roundRect(x, X, Y, w, h, r){
     x.beginPath(); x.moveTo(X+r,Y); x.arcTo(X+w,Y,X+w,Y+h,r); x.arcTo(X+w,Y+h,X,Y+h,r); x.arcTo(X,Y+h,X,Y,r); x.arcTo(X,Y,X+w,Y,r); x.closePath();
   }
-  function drawFrame(x, kind, w, h){
-    x.strokeStyle = '#000'; x.fillStyle = '#000'; x.setLineDash([]);
-    const s = (lw, o) => { x.lineWidth = lw; x.strokeRect(o + lw/2, o + lw/2, w - 2*o - lw, h - 2*o - lw); };
-    if (kind === 'thin') s(3, 2);
-    else if (kind === 'thick') s(8, 2);
-    else if (kind === 'double'){ s(5, 2); s(2, 11); }
-    else if (kind === 'round'){ x.lineWidth = 5; roundRect(x, 4.5, 4.5, w-9, h-9, 22); x.stroke(); }
-    else if (kind === 'dashed'){ x.setLineDash([14,8]); s(4, 3); x.setLineDash([]); }
-    else if (kind === 'dotted'){ x.lineCap = 'round'; x.setLineDash([0.1,11]); s(6, 4); x.setLineDash([]); x.lineCap = 'butt'; }
+  // ritar ramen på en egen yta: o = avstånd till utskriftsytans kant (punkter)
+  function frameLayer(kind, w, h, o){
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,w,h);
+    if (kind === 'none') return c;
+    x.strokeStyle = '#000'; x.fillStyle = '#000';
+    const bw = w - 2*o, bh = h - 2*o;
+    const s = (lw, i) => { x.lineWidth = lw; x.strokeRect(o + i + lw/2, o + i + lw/2, bw - 2*i - lw, bh - 2*i - lw); };
+    if (kind === 'thin') s(4, 0);
+    else if (kind === 'thick') s(8, 0);
+    else if (kind === 'double'){ s(5, 0); s(3, 10); }
+    else if (kind === 'round'){ x.lineWidth = 5; roundRect(x, o+2.5, o+2.5, bw-5, bh-5, 22); x.stroke(); }
+    else if (kind === 'dashed'){ x.setLineDash([14,8]); s(4, 0); x.setLineDash([]); }
+    else if (kind === 'dotted'){ x.lineCap = 'round'; x.setLineDash([0.1,12]); s(6, 0); x.setLineDash([]); x.lineCap = 'butt'; }
     else if (kind === 'corners'){
-      const L = 36, lw = 6, o = 3; x.lineWidth = lw; x.beginPath();
+      const L = 40, lw = 6; x.lineWidth = lw; x.beginPath();
       [[o,o,1,1],[w-o,o,-1,1],[o,h-o,1,-1],[w-o,h-o,-1,-1]].forEach(([cx,cy,dx,dy]) => {
         x.moveTo(cx + dx*L, cy + dy*lw/2); x.lineTo(cx + dx*lw/2, cy + dy*lw/2); x.lineTo(cx + dx*lw/2, cy + dy*L);
       }); x.stroke();
     }
     else if (kind === 'ticket'){
-      x.lineWidth = 3; x.strokeRect(10, 12, w-20, h-24);
       const tooth = 12;
-      for (let X = 0; X < w; X += tooth){ x.beginPath(); x.moveTo(X,0); x.lineTo(X+tooth/2,7); x.lineTo(X+tooth,0); x.closePath(); x.fill();
-        x.beginPath(); x.moveTo(X,h); x.lineTo(X+tooth/2,h-7); x.lineTo(X+tooth,h); x.closePath(); x.fill(); }
+      for (let X = o; X + tooth <= w - o + 0.1; X += tooth){
+        x.beginPath(); x.moveTo(X,o); x.lineTo(X+tooth/2,o+7); x.lineTo(X+tooth,o); x.closePath(); x.fill();
+        x.beginPath(); x.moveTo(X,h-o); x.lineTo(X+tooth/2,h-o-7); x.lineTo(X+tooth,h-o); x.closePath(); x.fill();
+      }
+      x.lineWidth = 3; x.strokeRect(o + 1.5, o + 11.5, bw - 3, bh - 23);
     }
+    // tröskla och gör lodräta linjer tunnare (motverkar värmeutbredning i skrivhuvudet)
+    const d = x.getImageData(0,0,w,h), p = d.data, k = +$('sideTrim').value;
+    const blk = new Uint8Array(w*h);
+    for (let i=0,j=0;i<p.length;i+=4,j++) blk[j] = p[i] < 128 ? 1 : 0;
+    const out = new Uint8Array(blk);
+    if (k > 0) for (let y=0;y<h;y++){
+      const row = y*w; let run = 0;
+      for (let X=0; X<=w; X++){
+        if (X < w && blk[row+X]) { run++; continue; }
+        // svart sträcka [X-run, X): korta sträckor = lodräta linjer -> ta bort k punkter (hälften på varje sida)
+        if (run > 0 && run <= 16){
+          const cut = Math.min(k, run - 1), l = Math.floor(cut/2), r = cut - l;
+          for (let q=0;q<l;q++) out[row + X - run + q] = 0;
+          for (let q=0;q<r;q++) out[row + X - 1 - q] = 0;
+        }
+        run = 0;
+      }
+    }
+    for (let i=0,j=0;i<p.length;i+=4,j++){ const v = out[j] ? 0 : 255; p[i]=p[i+1]=p[i+2]=v; p[i+3]=255; }
+    x.putImageData(d,0,0);
+    return c;
   }
 
   // ---------- komposition ----------
   let composed = null;
+  const MM = DOTS_PER_MM, PAPER_MM = 57;
+  const fmtMm = v => (Math.round(v*10)/10).toLocaleString('sv-SE');
+  function capHeight(font){ const m = document.createElement('canvas').getContext('2d'); m.font = font; const t = m.measureText('HÅ'); const e = m.measureText('H'); return e.actualBoundingBoxAscent || 0; }
+  function blockWidth(b){ const m = document.createElement('canvas').getContext('2d'); m.font = b.font; return Math.max(0, ...b.lines.map(l => m.measureText(l).width)); }
+
   function render(){
-    const frame = $('frame').value, inset = frameInset(frame);
-    const pad = frame === 'none' ? 0 : 10;
-    const innerX = inset + pad, innerW = W - 2*innerX;
+    const frame = $('frame').value, F = FRAMES[frame] || FRAMES.none;
+    const o = Math.round(+$('marginMm').value * MM);
+    const pad = frame === 'none' ? 0 : Math.round(+$('padMm').value * MM);
+    const innerX = o + F.depth + pad, innerW = Math.max(40, W - 2*innerX);
     const blocks = [];
     const date = dateText(), datePos = $('datePos').value;
     const dateBlk = date ? textBlock(date, 'Roboto', 22, false, innerW) : null;
+    let headBlk = null, bodyBlk = null;
     if (dateBlk && datePos === 'top') blocks.push({t:'text', b:dateBlk, gap:10, al:'body'});
     if ($('head').value.trim()){
-      blocks.push({t:'text', al:'head', b:textBlock($('head').value, $('headFont').value, +$('headSize').value, $('headBold').checked, innerW), gap: $('headLine').checked ? 6 : 10});
+      headBlk = textBlock($('head').value, $('headFont').value, +$('headSize').value, $('headBold').checked, innerW);
+      blocks.push({t:'text', al:'head', b:headBlk, gap: $('headLine').checked ? 6 : 10});
       if ($('headLine').checked) blocks.push({t:'line', gap:12});
     }
-    if ($('txt').value.trim()) blocks.push({t:'text', al:'body', b:textBlock($('txt').value, $('bodyFont').value, +$('bodySize').value, $('bodyBold').checked, innerW), gap:12});
+    if ($('txt').value.trim()){ bodyBlk = textBlock($('txt').value, $('bodyFont').value, +$('bodySize').value, $('bodyBold').checked, innerW); blocks.push({t:'text', al:'body', b:bodyBlk, gap:12}); }
     const im = renderImage(innerW);
     if (im) blocks.push({t:'img', c:im, gap:12});
     if (dateBlk && datePos === 'bottom') blocks.push({t:'text', b:dateBlk, gap:0, al:'body'});
 
     let content = 0;
     blocks.forEach((b,i) => { content += (b.t==='text' ? b.b.h : b.t==='img' ? b.c.height : 4) + (i < blocks.length-1 ? b.gap : 0); });
-    const topPad = inset + pad + (frame === 'none' ? 2 : 4);
-    const H = Math.max(60, content + topPad*2);
+    const vpad = o + F.depth + (frame === 'none' ? 4 : pad + 2);
+    let H = Math.max(60, content + vpad*2);
+    const fixed = Math.round(+$('lenMm').value * MM);
+    if (fixed) H = Math.max(fixed, 40);
+    let y = fixed ? Math.max(vpad, Math.round((H - content)/2)) : vpad;
 
-    const c = $('pv'); c.width = W; c.height = H;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,W,H);
-    if (!blocks.length){ x.fillStyle='#999'; x.font='16px system-ui'; x.textAlign='center'; x.textBaseline='middle'; x.fillText('Välj en mall eller skriv något', W/2, 30); composed = null; updateButtons(); save(); return; }
+    if (blocks.length){
+      blocks.forEach(b => {
+        if (b.t === 'text'){
+          const a = aligns[b.al] || 'left';
+          const ax = a === 'left' ? innerX : a === 'center' ? W/2 : W - innerX;
+          x.fillStyle = '#000'; x.font = b.b.font; x.textAlign = a; x.textBaseline = 'top';
+          b.b.lines.forEach((l,i) => x.fillText(l, ax, y + i*b.b.lh + Math.round(b.b.lh*0.06)));
+          y += b.b.h;
+        } else if (b.t === 'line'){ x.fillStyle = '#000'; x.fillRect(innerX, y, innerW, 4); y += 4; }
+        else { x.drawImage(b.c, innerX, y); y += b.c.height; }
+        y += b.gap;
+      });
+      const d = x.getImageData(0,0,W,H), p = d.data;
+      for (let i=0;i<p.length;i+=4){ const v = p[i] < 160 ? 0 : 255; p[i]=p[i+1]=p[i+2]=v; p[i+3]=255; }
+      x.putImageData(d,0,0);
+      x.globalCompositeOperation = 'multiply';
+      x.drawImage(frameLayer(frame, W, H, o), 0, 0);
+      x.globalCompositeOperation = 'source-over';
+    }
+    composed = blocks.length ? c : null;
 
-    let y = topPad;
-    blocks.forEach(b => {
-      if (b.t === 'text'){
-        const a = aligns[b.al] || 'left';
-        const ax = a === 'left' ? innerX : a === 'center' ? W/2 : W - innerX;
-        x.fillStyle = '#000'; x.font = b.b.font; x.textAlign = a; x.textBaseline = 'top';
-        b.b.lines.forEach((l,i) => x.fillText(l, ax, y + i*b.b.lh + Math.round(b.b.lh*0.06)));
-        y += b.b.h;
-      } else if (b.t === 'line'){
-        x.fillStyle = '#000'; x.fillRect(innerX, y, innerW, 4); y += 4;
-      } else { x.drawImage(b.c, innerX, y); y += b.c.height; }
-      y += b.gap;
-    });
-    // tröskla text/ram till rent svartvitt (bilden är redan svartvit)
-    const d = x.getImageData(0,0,W,H), p = d.data;
-    for (let i=0;i<p.length;i+=4){ const v = p[i] < 160 ? 0 : 255; p[i]=p[i+1]=p[i+2]=v; p[i+3]=255; }
-    x.putImageData(d,0,0);
-    drawFrame(x, frame, W, H);
-    composed = c; updateButtons(); save();
+    // ----- förhandsvisning med linjal -----
+    const RL = 34, RT = 26, PW = PAPER_MM * MM, OFF = Math.round((PW - W)/2);
+    const pv = $('pv'); pv.width = RL + PW + 4; pv.height = RT + H + 4;
+    const v = pv.getContext('2d');
+    v.fillStyle = '#d9d7d1'; v.fillRect(0,0,pv.width,pv.height);
+    v.fillStyle = '#eeebe3'; v.fillRect(RL, RT, PW, H);
+    v.drawImage(c, RL + OFF, RT);
+    if (!blocks.length){ v.fillStyle='#999'; v.font='16px system-ui'; v.textAlign='center'; v.textBaseline='middle'; v.fillText('Välj en mall eller skriv något', RL + PW/2, RT + 30); }
+    v.strokeStyle = '#9a978f'; v.setLineDash([4,4]); v.lineWidth = 1;
+    [RL + OFF - 0.5, RL + OFF + W + 0.5].forEach(X => { v.beginPath(); v.moveTo(X, RT); v.lineTo(X, RT + H); v.stroke(); });
+    v.setLineDash([]);
+    v.fillStyle = '#444'; v.font = '11px system-ui'; v.textAlign = 'center'; v.textBaseline = 'bottom';
+    for (let mm=0; mm<=PAPER_MM; mm++){
+      const X = RL + mm*MM + 0.5, len = mm%10===0 ? 10 : mm%5===0 ? 7 : 4;
+      v.fillRect(X-0.5, RT - len, 1, len);
+      if (mm%10===0) v.fillText(mm, X, RT - 11);
+    }
+    v.textAlign = 'right'; v.textBaseline = 'middle';
+    const Hmm = H / MM;
+    for (let mm=0; mm<=Hmm; mm++){
+      const Y = RT + mm*MM + 0.5, len = mm%10===0 ? 10 : mm%5===0 ? 7 : 4;
+      v.fillRect(RL - len, Y-0.5, len, 1);
+      if (mm%10===0) v.fillText(mm, RL - 12, Y);
+    }
+
+    // ----- mått i text -----
+    const lines = [];
+    lines.push(`<b>Lapp:</b> ${fmtMm(PAPER_MM)} × ${fmtMm(Hmm)} mm (utskrift ${fmtMm(W/MM)} × ${fmtMm(Hmm)} mm)`);
+    if (frame !== 'none') lines.push(`<b>Ram:</b> ${fmtMm((W-2*o)/MM)} × ${fmtMm((H-2*o)/MM)} mm, ${fmtMm(o/MM + (PW-W)/2/MM)} mm från papperskanten`);
+    if (headBlk) lines.push(`<b>Rubrik:</b> bokstavshöjd ca ${fmtMm(capHeight(headBlk.font)/MM)} mm, bredd ${fmtMm(blockWidth(headBlk)/MM)} mm, ${headBlk.lines.length} rad${headBlk.lines.length>1?'er':''}`);
+    if (bodyBlk) lines.push(`<b>Text:</b> bokstavshöjd ca ${fmtMm(capHeight(bodyBlk.font)/MM)} mm, bredd ${fmtMm(blockWidth(bodyBlk)/MM)} mm, ${bodyBlk.lines.length} rad${bodyBlk.lines.length>1?'er':''}`);
+    if (fixed && content + vpad*2 > fixed) lines.push(`<span style="color:var(--err)">Innehållet är längre än vald fast längd – minska textstorleken eller öka längden.</span>`);
+    const n = Math.max(1, parseInt($('copies').value) || 1);
+    if (n > 1) lines.push(`<b>${n} exemplar:</b> ca ${fmtMm(n * (Hmm + +$('feedMm').value) / 10)} cm papper`);
+    $('dims').innerHTML = lines.join('<br>');
+
+    updateButtons(); save();
   }
 
   // ---------- ESC/POS ----------
@@ -563,7 +663,19 @@
   $('btnSerial').onclick = connectSerial;
   $('btnConnect').onclick = connectBLE;
   $('btnDisconnect').onclick = disconnectAll;
-  $('btnPrint').onclick = () => run(async () => { render(); await send(rasterJob(composed, Math.round(+$('feedMm').value * DOTS_PER_MM))); }, 'Skriver ut …');
+  $('btnPrint').onclick = () => run(async () => {
+    render();
+    const n = Math.max(1, Math.min(50, parseInt($('copies').value) || 1));
+    const job = rasterJob(composed, Math.round(+$('feedMm').value * DOTS_PER_MM));
+    for (let i = 1; i <= n; i++){
+      setStatus(n > 1 ? `Skriver ut ${i} av ${n} …` : 'Skriver ut …');
+      await send(job);
+      if (i < n) await sleep(400);
+    }
+  }, 'Skriver ut …');
+  const setCopies = v => { $('copies').value = Math.max(1, Math.min(50, v)); refreshLabels(); render(); };
+  $('copMinus').onclick = () => setCopies((parseInt($('copies').value) || 1) - 1);
+  $('copPlus').onclick = () => setCopies((parseInt($('copies').value) || 1) + 1);
   $('btnFeed').onclick = () => run(() => send(feedJob(15)), 'Matar papper …');
   $('btnImg').onclick = () => $('file').click();
   $('file').onchange = e => {
